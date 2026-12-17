@@ -8,16 +8,12 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ai_services.vector_store import ChromaVectorStore
+from ai_services.api_errors import dependency_unavailable_response
 from apps.accounts.models import User
 from apps.accounts.permissions import IsAdminRole, IsITRole
 from document_processing import DocumentProcessingError, process_uploaded_document
 
-from agents.it_helpdesk_agent.workflow import (
-    HelpdeskAnalysisError,
-    IT_HELPDESK_AGENT_TYPE,
-    analyze_support_ticket,
-)
+from agents.it_helpdesk_agent.constants import IT_HELPDESK_AGENT_TYPE
 
 from .models import SupportTicket
 from .permissions import CanListCreateTickets, CanReadTickets
@@ -120,7 +116,14 @@ class TicketAIAnalysisView(APIView):
     def post(self, request, pk):
         ticket = get_object_or_404(_accessible_tickets(request.user), pk=pk)
         try:
+            from agents.it_helpdesk_agent.workflow import (
+                HelpdeskAnalysisError,
+                analyze_support_ticket,
+            )
+
             result = analyze_support_ticket(ticket)
+        except ImportError as error:
+            return dependency_unavailable_response('it_helpdesk_analysis', error)
         except HelpdeskAnalysisError as error:
             logger.warning(
                 'Helpdesk AI analysis failed '
@@ -177,10 +180,14 @@ class KnowledgeDocumentUploadView(APIView):
             )
 
         try:
+            from ai_services.vector_store import ChromaVectorStore
+
             indexed_chunks = ChromaVectorStore().add_documents(
                 chunks,
                 agent_type=IT_HELPDESK_AGENT_TYPE,
             )
+        except ImportError as error:
+            return dependency_unavailable_response('it_helpdesk_knowledge_base', error)
         except Exception as error:
             logger.error(
                 'Helpdesk document indexing failed (exception_type=%s)',
@@ -205,10 +212,14 @@ class KnowledgeDocumentListView(APIView):
 
     def get(self, request):
         try:
+            from ai_services.vector_store import ChromaVectorStore
+
             stored_documents = ChromaVectorStore().collection.get(
                 where={'agent_type': IT_HELPDESK_AGENT_TYPE},
                 include=['metadatas'],
             )
+        except ImportError as error:
+            return dependency_unavailable_response('it_helpdesk_knowledge_base', error)
         except Exception as error:
             logger.error(
                 'Helpdesk document listing failed (exception_type=%s)',

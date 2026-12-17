@@ -9,12 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from agents.hr_agent.workflow import (
-    InvalidResumeAnalysisError,
-    ResumeAnalysisInputError,
-    ResumeAnalysisUnavailableError,
-    analyze_candidate_resume,
-)
+from ai_services.api_errors import dependency_unavailable_response
 from apps.accounts.permissions import IsHRRole
 from document_processing import DocumentProcessingError, process_resume_document
 
@@ -86,7 +81,16 @@ class CandidateAnalysisView(APIView):
             pk=pk,
         )
         try:
+            from agents.hr_agent.workflow import (
+                InvalidResumeAnalysisError,
+                ResumeAnalysisInputError,
+                ResumeAnalysisUnavailableError,
+                analyze_candidate_resume,
+            )
+
             analysis = analyze_candidate_resume(candidate, candidate.job)
+        except ImportError as error:
+            return dependency_unavailable_response('hr_resume_analysis', error)
         except ResumeAnalysisInputError as error:
             return Response(
                 {'detail': str(error)},

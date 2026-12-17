@@ -13,12 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from agents.finance_agent.workflow import (
-    InvalidInvoiceExtractionError,
-    InvoiceExtractionInputError,
-    InvoiceExtractionUnavailableError,
-    extract_invoice_information,
-)
+from ai_services.api_errors import dependency_unavailable_response
 from document_processing import DocumentProcessingError, process_resume_document
 
 from .models import Invoice
@@ -279,7 +274,17 @@ class InvoiceExtractionView(APIView):
             )
 
         try:
+            from agents.finance_agent.workflow import (
+                InvalidInvoiceExtractionError,
+                InvoiceExtractionInputError,
+                InvoiceExtractionUnavailableError,
+                extract_invoice_information,
+            )
+
             result = extract_invoice_information(invoice)
+        except ImportError as error:
+            _finish_extraction_failure(invoice.pk, processing_token)
+            return dependency_unavailable_response('finance_invoice_extraction', error)
         except InvoiceExtractionInputError:
             _finish_extraction_failure(invoice.pk, processing_token)
             return Response(

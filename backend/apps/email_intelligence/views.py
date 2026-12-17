@@ -6,16 +6,10 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ai_services.vector_store import ChromaVectorStore
+from ai_services.api_errors import dependency_unavailable_response
 from apps.accounts.models import User
 from apps.accounts.permissions import IsAdminRole
 from document_processing import DocumentProcessingError, process_uploaded_document
-
-from agents.email_agent.workflow import (
-    EmailAlreadyProcessing,
-    EmailProcessingError,
-    process_email_record,
-)
 
 from .models import EmailRecord
 from .permissions import IsEmailRecordOwnerOrAdmin
@@ -71,10 +65,21 @@ class EmailProcessView(generics.GenericAPIView):
     def post(self, request, *args, **kwargs):
         email = self.get_object()
         try:
+            from agents.email_agent.workflow import (
+                EmailAlreadyProcessing,
+                EmailProcessingError,
+                process_email_record,
+            )
+        except ImportError as error:
+            return dependency_unavailable_response('email', error)
+
+        try:
             processed_email = process_email_record(
                 email.pk,
                 requested_by=request.user,
             )
+        except ImportError as error:
+            return dependency_unavailable_response('email', error)
         except EmailAlreadyProcessing as error:
             return Response(
                 {'detail': str(error)},
@@ -124,10 +129,14 @@ class DocumentUploadView(APIView):
             )
 
         try:
+            from ai_services.vector_store import ChromaVectorStore
+
             indexed_chunks = ChromaVectorStore().add_documents(
                 chunks,
                 agent_type='email',
             )
+        except ImportError as error:
+            return dependency_unavailable_response('email_knowledge_base', error)
         except Exception as error:
             logger.error(
                 'Document indexing failed (exception_type=%s)',

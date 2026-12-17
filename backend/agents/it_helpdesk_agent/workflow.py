@@ -4,10 +4,10 @@ from typing import Any, Callable, TypedDict
 from django.db import transaction
 from langgraph.graph import END, START, StateGraph
 
-from ai_services.vector_store import ChromaVectorStore
 from ai_services.rag_service import retrieve_context
 from apps.it_helpdesk.models import SupportTicket
 
+from .constants import IT_HELPDESK_AGENT_TYPE
 from .clients import (
     HelpdeskProviderError,
     get_helpdesk_chat_model,
@@ -16,7 +16,6 @@ from .clients import (
 )
 
 
-IT_HELPDESK_AGENT_TYPE = 'it_helpdesk'
 NO_VERIFIED_SOLUTION_NOTICE = 'No verified internal solution was found.'
 _CATEGORIES = frozenset(SupportTicket.Category.values)
 _PRIORITIES = frozenset(SupportTicket.Priority.values)
@@ -279,6 +278,8 @@ def _default_knowledge_retriever(
     *,
     filters: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
+    from ai_services.vector_store import ChromaVectorStore
+
     vector_store = ChromaVectorStore(
         embeddings=get_helpdesk_query_embeddings(),
     )

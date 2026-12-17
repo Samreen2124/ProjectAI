@@ -15,6 +15,7 @@ db.sqlite3
 db.sqlite3-journal
 media/
 staticfiles/
+backend/private_uploads/
 backend/vector_store/
 **/chroma.sqlite3
 **/chroma/

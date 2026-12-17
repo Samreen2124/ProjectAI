@@ -2,41 +2,50 @@
 
 ## Project outline
 
-This repository is scaffolded for a business automation platform with a Django
-backend and a frontend. Each business agent has its own directory so its
+This repository contains a business automation platform with a Django
+backend and a React frontend. Each business agent has its own directory so its
 workflows and domain-specific behavior can evolve independently. Shared AI
 capabilities belong in `backend/ai_services/` and can be reused by any agent
 without coupling the agents to one another.
 
-The Django project is initialized in `backend/`. Its settings support
-environment-based configuration, Django REST Framework, local React CORS
-origins, and a MySQL configuration that can be enabled when the database is
-ready. SQLite remains the default. Email-based JWT authentication and the
-backend Email Intelligence processing workflow are implemented; the other
-specialized agent workflows are not.
+The Django project is in `backend/`, with email-based JWT authentication and
+four agent APIs/workflows: Email Intelligence, HR Screening, Finance Invoice
+Processing, and IT Helpdesk. The React application has pages and API clients
+for all four. This describes implemented code, not a claim that live Gemini or
+document-processing integrations have been verified in every environment.
+SQLite is the default database; settings also include optional MySQL
+configuration.
 
 ## Backend setup
 
-From the repository root, activate the existing backend virtual environment,
-install the pinned dependencies, and create a local environment file:
+Use Python 3.12 or newer supported by the pinned packages and Node.js compatible
+with Vite 8; this audit used Python 3.14.6 and Node.js 24.18.0. From the
+repository root, create a fresh virtual environment and install the pinned
+direct dependencies. Use the environment's Python executable explicitly so
+another globally installed Python cannot be selected accidentally:
 
 ```powershell
-.\backend\venv\Scripts\Activate.ps1
-pip install -r .\backend\requirements.txt
+py -m venv .\backend\.venv
+.\backend\.venv\Scripts\python.exe -m pip install -r .\backend\requirements.txt
 Copy-Item .\backend\.env.example .\backend\.env
 ```
 
-Replace `DJANGO_SECRET_KEY` in `backend/.env` with a private random value, then
-start Django from the backend directory:
+Set a private random `DJANGO_SECRET_KEY` in `backend/.env`. Set
+`GEMINI_API_KEY` to enable live AI requests; it is not needed for Django
+startup. Never commit the local `.env`, private resumes/invoices, database, or
+generated vector-store files. Apply migrations and check the backend:
 
 ```powershell
 Set-Location .\backend
-python manage.py runserver
+.\.venv\Scripts\python.exe manage.py migrate
+.\.venv\Scripts\python.exe manage.py check
+.\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
 ```
 
-To prepare for MySQL later, set `DB_ENGINE=mysql` and configure the `MYSQL_*`
-values in `backend/.env`. No MySQL connection is attempted while SQLite is the
-selected engine. A MySQL Python driver will be needed before switching to it.
+The development server serves HTTP, not HTTPS. If Windows Application Control
+blocks a native dependency, ask the administrator for an approved runtime;
+do not disable or work around the organization's security policy. MySQL
+settings are optional and are not exercised by the default SQLite setup.
 
 ## Gemini integration
 
@@ -73,13 +82,12 @@ vector-store directory is ignored by Git.
 
 Retrieved passages are filtered using Chroma's cosine distance: smaller
 distances mean closer matches. `RAG_MAX_COSINE_DISTANCE` sets the largest
-accepted distance (0 to 2) and defaults to `0.35`. This default was checked
-against the current local collection: a generic payment-policy query scored
-about `0.256` and `0.317`, while generic delivery and product questions scored
-at least `0.378` against that payment document. If no passages meet the cutoff,
-the Email Agent receives no policy context and explains that no relevant policy
-was found. Set the value in `backend/.env` to tune it against your own
-representative questions and documents.
+accepted distance (0 to 2) and defaults to `0.35`. Treat this as a starting
+value, not a deployment guarantee; corpus-specific scores are not part of this
+repository. Tune the value in `backend/.env` against your own
+representative documents and queries. If no passages meet the cutoff, the
+agent receives no policy context and is expected to state that the available
+documents did not contain relevant information.
 
 Set `GEMINI_API_KEY` and, if needed, `GEMINI_EMBEDDING_MODEL` in
 `backend/.env`. The embedding model defaults to Google's
@@ -89,16 +97,20 @@ override the local database location. RAG uses the shared LangChain Gemini chat
 model and instructs it to use retrieved passages only and report when they do
 not contain enough information.
 
-Run the backend checks and tests from `backend/` with the project environment:
+Run checks, migrations, tests, and dependency consistency checks from
+`backend/` using the project environment:
 
 ```powershell
-.\venv\Scripts\python.exe manage.py check
-.\venv\Scripts\python.exe manage.py test
-.\venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe manage.py check
+.\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
+.\.venv\Scripts\python.exe manage.py test
+.\.venv\Scripts\python.exe -m pip check
 ```
 
-The RAG tests use mocked embeddings and chat responses and a temporary ChromaDB
-directory; they do not call Gemini or require real company documents.
+Automated AI workflow tests use mocked provider responses and do not establish
+that a live Gemini integration works. Environment policy or native dependency
+load failures must be resolved by an administrator-approved runtime before the
+full suite can be considered verified.
 
 ## Authentication API
 
@@ -115,10 +127,10 @@ Authentication endpoints are mounted under `/api/accounts/`:
 | POST | `/logout/` | Blacklist the authenticated user's refresh token. |
 | GET, PATCH | `/profile/` | Read or update the authenticated user's profile. |
 
-The original SQLite database had no applied migrations. The custom user model
-was configured before its initial migration, and all current migrations have
-been applied. For future model changes, create and apply migrations with
-`python manage.py makemigrations` and `python manage.py migrate`.
+The custom user model is covered by the committed initial migrations. A fresh
+clone must apply migrations with `manage.py migrate`; local database contents
+are not part of the repository. For future model changes, create and apply
+migrations with `manage.py makemigrations` and `manage.py migrate`.
 
 ## Email Intelligence API foundation
 
@@ -148,11 +160,13 @@ mock model and policy retrieval responses and make no live AI calls.
 
 ## Frontend setup
 
-The React application uses Vite and JavaScript. From the repository root:
+The React application uses Vite and JavaScript. From the repository root, install the exact versions recorded in the lockfile:
 
 ```powershell
 Set-Location .\frontend
-npm install
+npm ci
+npm test
+npm run build
 npm run dev
 ```
 
@@ -161,21 +175,21 @@ to configure the Django accounts API endpoint; `src/services/api.js` provides
 the default `http://127.0.0.1:8000/api/accounts` base URL.
 
 The login and registration pages use Axios and the backend authentication
-routes. Access and refresh tokens are kept in `sessionStorage` for this demo
-and are cleared when the browser session ends; passwords are never persisted.
+routes. Access and refresh tokens are kept in `sessionStorage` and are cleared
+when the browser session ends; passwords are never persisted.
 Expired access tokens are refreshed automatically, and failed refreshes clear
-the local session. Production deployments should prefer secure, HttpOnly
-cookies for token storage. After login, users reach a role-aware dashboard.
-Agent visibility and protected agent routes follow the role matrix in
-`frontend/src/services/roles.js`; agent pages are placeholders until their
-processing workflows are implemented.
+the local session. Production deployments should prefer secure, HttpOnly cookies for token
+storage. After login, users reach a role-aware dashboard. Agent visibility and
+protected agent routes follow the role matrix in
+`frontend/src/services/roles.js`; the backend independently enforces
+authorization.
 
-The authenticated dashboard uses a shared sidebar/topbar layout and displays
-only the agents available to the current role: Admin can access all four;
-HR can access Resume Screening and IT Helpdesk; Finance can access Invoice
-Processing and IT Helpdesk; IT and Employee can access IT Helpdesk. Email
-Intelligence is Admin-only. These checks also guard direct agent URLs. Activity
-and task totals remain unpopulated until their APIs are connected.
+The dashboard derives its agent list and available-agent count from the
+authenticated role. Current visibility is: Employee = Email Intelligence and
+IT Helpdesk; HR = HR Screening and IT Helpdesk; Finance = Finance Invoice
+Processing and IT Helpdesk; Admin = Email Intelligence, Finance Invoice
+Processing, and IT Helpdesk; IT = IT Helpdesk. HR Screening is restricted to
+the HR role; permissions are not expanded merely to display an agent.
 
 ## Folder purposes
 
